@@ -11,6 +11,9 @@
 /[Oo]bj/
 /[Bb]uild/
 /[Bb]uilds/
+/Build Snake game/
+/Snake Game.zip
+/ConfigEmptyTrashLock
 /[Ll]ogs/
 /[Uu]ser[Ss]ettings/
 *.log
@@ -136,3 +139,12 @@ crashlytics-build.properties
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# Unity AI Assistant per-user settings
+/ProjectSettings/Packages/com.unity.ai.assistant/Settings.json
+
+# Imported terrain demo scene (SampleScene is used instead)
+/Assets/TerrainDemoScene_HDRP/Scenes/TerrainDemoScene.unity
+/Assets/TerrainDemoScene_HDRP/Scenes/TerrainDemoScene.unity.meta
+/Assets/TerrainDemoScene_HDRP/Scenes/TerrainDemoScene/
+/Assets/TerrainDemoScene_HDRP/Scenes/TerrainDemoScene.meta
