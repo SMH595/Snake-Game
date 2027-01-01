@@ -7,6 +7,8 @@ public class CoinCollectedUI : MonoBehaviour
     private int score;
     private int lives = 3;
     private int length = 1;
+    private int burstChargePercent = 100;
+    private bool burstActive;
 
     private void Awake()
     {
@@ -27,11 +29,11 @@ public class CoinCollectedUI : MonoBehaviour
         rect.anchorMax = new Vector2(0f, 1f);
         rect.pivot = new Vector2(0f, 1f);
         rect.anchoredPosition = new Vector2(24f, -24f);
-        rect.sizeDelta = new Vector2(500f, 120f);
+        rect.sizeDelta = new Vector2(560f, 110f);
 
-        scoreText.fontSize = 36f;
+        scoreText.fontSize = 27f;
         scoreText.alignment = TextAlignmentOptions.TopLeft;
-        scoreText.textWrappingMode = TextWrappingModes.NoWrap;
+        scoreText.textWrappingMode = TextWrappingModes.Normal;
     }
 
     public void AddCoin()
@@ -43,7 +45,7 @@ public class CoinCollectedUI : MonoBehaviour
     private void UpdateScoreText()
     {
         if (scoreText != null)
-            scoreText.text = $"Apples: {score}  |  Lives: {lives}  |  Length: {length}";
+            scoreText.text = $"APPLES {score}   LIVES {lives}   LENGTH {length}\n{GetBurstLabel()}";
     }
 
     public void SetLives(int remainingLives)
@@ -56,5 +58,25 @@ public class CoinCollectedUI : MonoBehaviour
     {
         length = Mathf.Max(1, currentLength);
         UpdateScoreText();
+    }
+
+    public void SetBoostState(bool isActive, float charge)
+    {
+        int nextPercent = Mathf.RoundToInt(Mathf.Clamp01(charge) * 100f);
+        if (burstActive == isActive && burstChargePercent == nextPercent)
+            return;
+
+        burstActive = isActive;
+        burstChargePercent = nextPercent;
+        UpdateScoreText();
+    }
+
+    private string GetBurstLabel()
+    {
+        if (burstActive)
+            return "<color=#FFD77A>BURST ACTIVE</color>";
+        if (burstChargePercent >= 100)
+            return "<color=#7AF0B5>BURST READY  [SPACE]</color>";
+        return $"<color=#A9C6C0>BURST RECHARGING  {burstChargePercent}%</color>";
     }
 }

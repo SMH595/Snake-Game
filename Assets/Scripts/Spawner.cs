@@ -9,13 +9,12 @@ public class Spawner : MonoBehaviour
     public GameObject coin;
     public GameObject hazard;
 
-    [Header("Coin Grid Settings")]
+    [Header("Terrain Spawn Settings")]
     [SerializeField] private int maxCoins = 1;
     [SerializeField] private float gridY = 0.5f;
-    [SerializeField] private float minX = -9f;
-    [SerializeField] private float maxX = 9f;
-    [SerializeField] private float minZ = -9f;
-    [SerializeField] private float maxZ = 9f;
+    [SerializeField] private float minSpawnDistance = 4f;
+    [SerializeField] private float maxSpawnDistance = 20f;
+    [SerializeField] private int spawnAttempts = 50;
 
     [Header("Hazards (Optional)")]
     [SerializeField] private bool spawnHazards = true;
@@ -24,6 +23,7 @@ public class Spawner : MonoBehaviour
 
     private readonly List<GameObject> activeCoins = new List<GameObject>();
     private playerscript player;
+    private PlayArea playArea;
 
     void Awake()
     {
@@ -33,6 +33,8 @@ public class Spawner : MonoBehaviour
     void Start()
     {
         player = FindFirstObjectByType<playerscript>();
+        playArea = PlayArea.EnsureExists();
+        SpawnEnemySnakes();
 
         if (coin == null)
         {
@@ -41,7 +43,7 @@ public class Spawner : MonoBehaviour
             return;
         }
 
-        // Spawn initial coins on the grid - coins DO NOT despawn!
+        // Spawn initial coins on the terrain - coins DO NOT despawn!
         EnsureCoinsSpawned();
 
         if (spawnHazards && hazard != null)
@@ -57,8 +59,17 @@ public class Spawner : MonoBehaviour
 
         while (activeCoins.Count < maxCoins)
         {
-            SpawnCoinOnGrid();
+            if (!TrySpawnCoin())
+                break;
         }
+    }
+
+    private void SpawnEnemySnakes()
+    {
+        if (player == null)
+            player = FindFirstObjectByType<playerscript>();
+        if (player == null || !EnemySnake.TrySpawnPair(transform, player, playArea))
+            Invoke(nameof(SpawnEnemySnakes), 3f);
     }
 
     public void OnCoinCollected(GameObject coinObj)
@@ -70,13 +81,23 @@ public class Spawner : MonoBehaviour
 
     public void SpawnCoinOnGrid()
     {
+        TrySpawnCoin();
+    }
+
+    private bool TrySpawnCoin()
+    {
         if (coin == null)
-            return;
+            return false;
 
-        Vector3 gridPos = GetRandomGridPosition();
+        if (!TryGetRandomTerrainPosition(out Vector3 surfacePosition))
+        {
+            Debug.LogWarning("Could not find a clear terrain position near the player for a coin.", this);
+            return false;
+        }
 
-        GameObject spawnedCoin = Instantiate(coin, gridPos, Quaternion.identity);
-        spawnedCoin.name = "Coin (Grid)";
+        Vector3 coinPosition = surfacePosition + Vector3.up * gridY;
+        GameObject spawnedCoin = Instantiate(coin, coinPosition, Quaternion.identity);
+        spawnedCoin.name = "Apple";
 
         // Configure physics: kinematic so it sits on grid and doesn't fall/slide
         Rigidbody rb = spawnedCoin.GetComponent<Rigidbody>();
@@ -90,6 +111,7 @@ public class Spawner : MonoBehaviour
         if (col == null)
             col = spawnedCoin.AddComponent<SphereCollider>();
         col.isTrigger = true;
+        FitSphereColliderToVisual(col, spawnedCoin, 0.08f);
 
         // Handler to manage collection and minimap tracking
         SpawnedObjectHandler handler = spawnedCoin.GetComponent<SpawnedObjectHandler>();
@@ -99,7 +121,8 @@ public class Spawner : MonoBehaviour
 
         // NOTE: No Destroy(spawnedCoin, lifetime) — coins NEVER despawn!
         activeCoins.Add(spawnedCoin);
-        Debug.Log($"💰 Coin spawned on grid at {gridPos}");
+        Debug.Log($"Apple spawned on terrain at {coinPosition}");
+        return true;
     }
 
     private void SpawnHazard()
@@ -107,10 +130,13 @@ public class Spawner : MonoBehaviour
         if (hazard == null)
             return;
 
-        Vector3 randomPosition = transform.position;
-        randomPosition.x = Random.Range(minX, maxX);
-        randomPosition.z = Random.Range(minZ, maxZ);
-        randomPosition.y += hazardSpawnHeight;
+        if (!TryGetRandomTerrainPosition(out Vector3 surfacePosition))
+        {
+            Debug.LogWarning("Could not find a clear terrain position near the player for a hazard.", this);
+            return;
+        }
+
+        Vector3 randomPosition = surfacePosition + Vector3.up * hazardSpawnHeight;
 
         GameObject spawnedHazard = Instantiate(hazard, randomPosition, Quaternion.identity);
 
@@ -118,6 +144,7 @@ public class Spawner : MonoBehaviour
         if (col == null)
             col = spawnedHazard.AddComponent<SphereCollider>();
         col.isTrigger = false;
+        FitSphereColliderToVisual(col, spawnedHazard, 0.08f);
 
         Rigidbody rb = spawnedHazard.GetComponent<Rigidbody>();
         if (rb == null)
@@ -133,30 +160,53 @@ public class Spawner : MonoBehaviour
         Debug.Log("☠️ A Hazard Spawned!");
     }
 
-    private Vector3 GetRandomGridPosition()
+    private static void FitSphereColliderToVisual(Collider collider, GameObject spawnedObject, float padding)
     {
-        int minGridX = Mathf.RoundToInt(minX);
-        int maxGridX = Mathf.RoundToInt(maxX);
-        int minGridZ = Mathf.RoundToInt(minZ);
-        int maxGridZ = Mathf.RoundToInt(maxZ);
+        SphereCollider sphere = collider as SphereCollider;
+        if (sphere == null)
+            return;
 
+        Renderer[] renderers = spawnedObject.GetComponentsInChildren<Renderer>();
+        if (renderers.Length == 0)
+            return;
+
+        Bounds visualBounds = renderers[0].bounds;
+        for (int i = 1; i < renderers.Length; i++)
+            visualBounds.Encapsulate(renderers[i].bounds);
+
+        Vector3 scale = spawnedObject.transform.lossyScale;
+        float largestScale = Mathf.Max(
+            Mathf.Abs(scale.x),
+            Mathf.Max(Mathf.Abs(scale.y), Mathf.Abs(scale.z)));
+        if (largestScale <= 0.001f)
+            return;
+
+        sphere.center = spawnedObject.transform.InverseTransformPoint(visualBounds.center);
+        sphere.radius = (Mathf.Max(visualBounds.extents.x,
+            Mathf.Max(visualBounds.extents.y, visualBounds.extents.z)) + padding) / largestScale;
+    }
+
+    private bool TryGetRandomTerrainPosition(out Vector3 surfacePosition)
+    {
         if (player == null)
             player = FindFirstObjectByType<playerscript>();
 
-        Vector3 bestPos = new Vector3(
-            Random.Range(minGridX, maxGridX + 1),
-            gridY,
-            Random.Range(minGridZ, maxGridZ + 1)
-        );
+        Vector3 center = player != null ? player.transform.position : transform.position;
 
-        for (int attempt = 0; attempt < 30; attempt++)
+        for (int attempt = 0; attempt < spawnAttempts; attempt++)
         {
-            int rx = Random.Range(minGridX, maxGridX + 1);
-            int rz = Random.Range(minGridZ, maxGridZ + 1);
-            Vector3 candidate = new Vector3(rx, gridY, rz);
+            Vector2 direction = Random.insideUnitCircle.normalized;
+            float distance = Random.Range(minSpawnDistance, maxSpawnDistance);
+            Vector3 candidate = new Vector3(
+                center.x + direction.x * distance,
+                center.y,
+                center.z + direction.y * distance);
+            if (!playArea.TryGetSurface(candidate, true, out RaycastHit surface))
+                continue;
+            surfacePosition = surface.point;
 
             // Don't spawn on or right in front of player
-            if (player != null && Vector3.Distance(candidate, player.transform.position) < 1.5f)
+            if (player != null && Vector3.Distance(surfacePosition, player.transform.position) < 1.5f)
                 continue;
 
             // Don't spawn inside body segments
@@ -165,7 +215,7 @@ public class Spawner : MonoBehaviour
                 bool insideSegment = false;
                 for (int s = 0; s < player.BodySegments.Count; s++)
                 {
-                    if (player.BodySegments[s] != null && Vector3.Distance(candidate, player.BodySegments[s].position) < 1f)
+                    if (player.BodySegments[s] != null && Vector3.Distance(surfacePosition, player.BodySegments[s].position) < 1f)
                     {
                         insideSegment = true;
                         break;
@@ -179,7 +229,7 @@ public class Spawner : MonoBehaviour
             bool tooCloseToCoin = false;
             for (int i = 0; i < activeCoins.Count; i++)
             {
-                if (activeCoins[i] != null && Vector3.Distance(candidate, activeCoins[i].transform.position) < 0.8f)
+                if (activeCoins[i] != null && Vector3.Distance(surfacePosition, activeCoins[i].transform.position) < 0.8f)
                 {
                     tooCloseToCoin = true;
                     break;
@@ -188,10 +238,11 @@ public class Spawner : MonoBehaviour
             if (tooCloseToCoin)
                 continue;
 
-            return candidate;
+            return true;
         }
 
-        return bestPos;
+        surfacePosition = Vector3.zero;
+        return false;
     }
 }
 
@@ -248,6 +299,13 @@ public class SpawnedObjectHandler : MonoBehaviour
             return;
 
         playerscript player = hitObject.GetComponentInParent<playerscript>();
+        if (player == null && !isCoin)
+        {
+            SnakeBodySegment bodySegment = hitObject.GetComponentInParent<SnakeBodySegment>();
+            if (bodySegment != null)
+                player = bodySegment.Owner;
+        }
+
         if (player == null)
             return;
 
@@ -255,7 +313,7 @@ public class SpawnedObjectHandler : MonoBehaviour
 
         if (isCoin)
         {
-            Debug.Log("COIN COLLECTED!");
+            Debug.Log("APPLE COLLECTED!");
             player.CollectCoin();
             if (spawner != null)
             {

@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -8,28 +7,25 @@ public class MiniMapUI : MonoBehaviour
 {
     private const float RefreshInterval = 0.1f;
     private const float MapSize = 250f;
+    private const float RadarRange = 45f;
     private static Sprite whiteSprite;
+    private static Sprite appleSprite;
+    private static Sprite bombSprite;
+    private static Sprite arrowSprite;
 
     private readonly Dictionary<SpawnedObjectHandler, Image> objectMarkers =
         new Dictionary<SpawnedObjectHandler, Image>();
+    private readonly Dictionary<EnemySnake, Image> snakeMarkers =
+        new Dictionary<EnemySnake, Image>();
 
     private playerscript player;
     private RectTransform mapRect;
     private RectTransform playerMarker;
-    private float minX;
-    private float maxX;
-    private float minZ;
-    private float maxZ;
     private float refreshRemaining;
 
-    public void Initialize(playerscript controlledPlayer, float worldMinX, float worldMaxX,
-        float worldMinZ, float worldMaxZ)
+    public void Initialize(playerscript controlledPlayer)
     {
         player = controlledPlayer;
-        minX = worldMinX;
-        maxX = worldMaxX;
-        minZ = worldMinZ;
-        maxZ = worldMaxZ;
 
         if (mapRect == null)
             CreateMap();
@@ -48,6 +44,7 @@ public class MiniMapUI : MonoBehaviour
         {
             refreshRemaining = RefreshInterval;
             RefreshObjectMarkers();
+            RefreshSnakeMarkers();
         }
     }
 
@@ -69,42 +66,30 @@ public class MiniMapUI : MonoBehaviour
         panel.anchorMax = new Vector2(1f, 1f);
         panel.pivot = new Vector2(1f, 1f);
         panel.anchoredPosition = new Vector2(-20f, -20f);
-        panel.sizeDelta = new Vector2(280f, 320f);
-        SetImage(panel.gameObject, new Color(0.04f, 0.07f, 0.09f, 0.9f));
+        panel.sizeDelta = new Vector2(280f, 280f);
+        SetImage(panel.gameObject, new Color(0.025f, 0.045f, 0.055f, 0.96f));
 
-        TextMeshProUGUI title = CreateText("Map Title", panel, "MAP  |  APPLES & HAZARDS",
-            18f, TextAlignmentOptions.Center);
-        title.rectTransform.anchorMin = new Vector2(0f, 1f);
-        title.rectTransform.anchorMax = new Vector2(1f, 1f);
-        title.rectTransform.pivot = new Vector2(0.5f, 1f);
-        title.rectTransform.anchoredPosition = new Vector2(0f, -8f);
-        title.rectTransform.sizeDelta = new Vector2(-12f, 28f);
-        title.color = Color.white;
+        RectTransform mapFrame = CreateRect("Map Border", panel);
+        mapFrame.anchorMin = new Vector2(0.5f, 1f);
+        mapFrame.anchorMax = new Vector2(0.5f, 1f);
+        mapFrame.pivot = new Vector2(0.5f, 1f);
+        mapFrame.anchoredPosition = new Vector2(0f, -8f);
+        mapFrame.sizeDelta = new Vector2(MapSize + 8f, MapSize + 8f);
+        SetImage(mapFrame.gameObject, new Color(0.24f, 0.82f, 0.66f, 1f));
 
         mapRect = CreateRect("Map Area", panel);
         mapRect.anchorMin = new Vector2(0.5f, 1f);
         mapRect.anchorMax = new Vector2(0.5f, 1f);
         mapRect.pivot = new Vector2(0.5f, 1f);
-        mapRect.anchoredPosition = new Vector2(0f, -42f);
+        mapRect.anchoredPosition = new Vector2(0f, -12f);
         mapRect.sizeDelta = new Vector2(MapSize, MapSize);
-        SetImage(mapRect.gameObject, new Color(0.11f, 0.16f, 0.14f, 1f));
+        SetImage(mapRect.gameObject, new Color(0.12f, 0.2f, 0.17f, 1f));
 
         CreateGridLine(mapRect, true);
         CreateGridLine(mapRect, false);
 
-        playerMarker = CreateMarker(mapRect, new Color(0.2f, 0.9f, 1f), 14f);
+        playerMarker = CreateIconMarker(mapRect, GetArrowSprite(), new Color(0.25f, 0.9f, 1f), 19f);
         playerMarker.SetAsLastSibling();
-
-        TextMeshProUGUI legend = CreateText("Map Legend", panel,
-            "● Apple     ● Hazard     ● Snake", 15f, TextAlignmentOptions.Center);
-        legend.rectTransform.anchorMin = new Vector2(0f, 0f);
-        legend.rectTransform.anchorMax = new Vector2(1f, 0f);
-        legend.rectTransform.pivot = new Vector2(0.5f, 0f);
-        legend.rectTransform.anchoredPosition = new Vector2(0f, 4f);
-        legend.rectTransform.sizeDelta = new Vector2(-10f, 26f);
-        legend.color = Color.white;
-        legend.richText = true;
-        legend.text = "<color=#FF3333>●</color> Apple   <mark=#FFFFFF><color=#000000>●</color></mark> Hazard   <color=#33E6FF>●</color> Snake";
     }
 
     private void RefreshObjectMarkers()
@@ -119,8 +104,8 @@ public class MiniMapUI : MonoBehaviour
             if (!objectMarkers.TryGetValue(spawnedObject, out Image marker))
             {
                 RectTransform markerRect = spawnedObject.IsCoin
-                    ? CreateMarker(mapRect, new Color(1f, 0.2f, 0.2f), 11f)
-                    : CreateHazardMarker(mapRect);
+                    ? CreateIconMarker(mapRect, GetAppleSprite(), Color.white, 21f)
+                    : CreateIconMarker(mapRect, GetBombSprite(), Color.white, 21f);
                 marker = markerRect.GetComponent<Image>();
                 objectMarkers.Add(spawnedObject, marker);
             }
@@ -151,15 +136,65 @@ public class MiniMapUI : MonoBehaviour
         }
     }
 
+    private void RefreshSnakeMarkers()
+    {
+        IReadOnlyList<EnemySnake> enemies = EnemySnake.ActiveEnemies;
+        for (int i = 0; i < enemies.Count; i++)
+        {
+            EnemySnake enemy = enemies[i];
+            if (enemy == null)
+                continue;
+
+            if (!snakeMarkers.TryGetValue(enemy, out Image marker))
+            {
+                RectTransform markerRect = CreateIconMarker(
+                    mapRect, GetArrowSprite(), new Color(1f, 0.66f, 0.25f), 19f);
+                marker = markerRect.GetComponent<Image>();
+                snakeMarkers.Add(enemy, marker);
+            }
+
+            SetMarkerPosition(marker.rectTransform, enemy.transform.position);
+            marker.rectTransform.localEulerAngles =
+                new Vector3(0f, 0f, -enemy.transform.eulerAngles.y);
+        }
+
+        List<EnemySnake> removed = null;
+        foreach (KeyValuePair<EnemySnake, Image> entry in snakeMarkers)
+        {
+            if (entry.Key != null && enemies.Contains(entry.Key))
+                continue;
+            if (removed == null)
+                removed = new List<EnemySnake>();
+            removed.Add(entry.Key);
+        }
+
+        if (removed == null)
+            return;
+
+        for (int i = 0; i < removed.Count; i++)
+        {
+            Image marker = snakeMarkers[removed[i]];
+            if (marker != null)
+                Destroy(marker.gameObject);
+            snakeMarkers.Remove(removed[i]);
+        }
+    }
+
     private void SetMarkerPosition(RectTransform marker, Vector3 worldPosition)
     {
-        float xRange = Mathf.Max(0.001f, maxX - minX);
-        float zRange = Mathf.Max(0.001f, maxZ - minZ);
-        float x = Mathf.Clamp01((worldPosition.x - minX) / xRange);
-        float z = Mathf.Clamp01((worldPosition.z - minZ) / zRange);
+        Vector3 offset = worldPosition - player.transform.position;
+        Vector2 normalizedPosition = new Vector2(
+            offset.x / RadarRange,
+            offset.z / RadarRange);
+        float furthestAxis = Mathf.Max(
+            Mathf.Abs(normalizedPosition.x),
+            Mathf.Abs(normalizedPosition.y));
+        if (furthestAxis > 1f)
+            normalizedPosition /= furthestAxis;
+
         marker.anchoredPosition = new Vector2(
-            (x - 0.5f) * MapSize,
-            (z - 0.5f) * MapSize);
+            normalizedPosition.x * MapSize * 0.5f,
+            normalizedPosition.y * MapSize * 0.5f);
     }
 
     private static void CreateGridLine(RectTransform parent, bool vertical)
@@ -181,11 +216,15 @@ public class MiniMapUI : MonoBehaviour
         return marker;
     }
 
-    private static RectTransform CreateHazardMarker(RectTransform parent)
+    private static RectTransform CreateIconMarker(
+        RectTransform parent, Sprite sprite, Color color, float size)
     {
-        RectTransform outline = CreateMarker(parent, Color.white, 14f);
-        CreateMarker(outline, Color.black, 8f);
-        return outline;
+        RectTransform marker = CreateMarker(parent, color, size);
+        Image image = marker.GetComponent<Image>();
+        image.sprite = sprite;
+        image.preserveAspect = true;
+        image.color = color;
+        return marker;
     }
 
     private static RectTransform CreateRect(string name, Transform parent)
@@ -200,11 +239,8 @@ public class MiniMapUI : MonoBehaviour
         Image image = element.GetComponent<Image>();
         if (whiteSprite == null)
         {
-            Texture2D texture = Texture2D.whiteTexture;
-            whiteSprite = Sprite.Create(
-                texture,
-                new Rect(0f, 0f, texture.width, texture.height),
-                new Vector2(0.5f, 0.5f));
+            whiteSprite = Sprite.Create(Texture2D.whiteTexture,
+                new Rect(0f, 0f, 1f, 1f), new Vector2(0.5f, 0.5f));
         }
 
         image.sprite = whiteSprite;
@@ -212,17 +248,112 @@ public class MiniMapUI : MonoBehaviour
         image.raycastTarget = false;
     }
 
-    private static TextMeshProUGUI CreateText(string name, Transform parent, string content,
-        float fontSize, TextAlignmentOptions alignment)
+    private static Sprite GetAppleSprite()
     {
-        GameObject element = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer),
-            typeof(TextMeshProUGUI));
-        element.transform.SetParent(parent, false);
-        TextMeshProUGUI text = element.GetComponent<TextMeshProUGUI>();
-        text.text = content;
-        text.fontSize = fontSize;
-        text.alignment = alignment;
-        text.raycastTarget = false;
-        return text;
+        if (appleSprite == null)
+            appleSprite = CreateIconSprite(false);
+        return appleSprite;
     }
+
+    private static Sprite GetBombSprite()
+    {
+        if (bombSprite == null)
+            bombSprite = CreateIconSprite(true);
+        return bombSprite;
+    }
+
+    private static Sprite GetArrowSprite()
+    {
+        if (arrowSprite == null)
+        {
+            const int size = 32;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            texture.filterMode = FilterMode.Bilinear;
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float nx = (x + 0.5f) / size * 2f - 1f;
+                float ny = (y + 0.5f) / size * 2f - 1f;
+                float halfWidth = Mathf.Lerp(0.48f, 0.06f, Mathf.Clamp01((ny + 0.55f) / 1.5f));
+                texture.SetPixel(x, y, ny > -0.65f && Mathf.Abs(nx) <= halfWidth
+                    ? Color.white : Color.clear);
+            }
+            texture.Apply();
+            arrowSprite = Sprite.Create(texture, new Rect(0f, 0f, size, size),
+                new Vector2(0.5f, 0.5f), size);
+        }
+        return arrowSprite;
+    }
+
+    private static Sprite CreateIconSprite(bool bomb)
+    {
+        const int size = 48;
+        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        texture.filterMode = FilterMode.Bilinear;
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            float px = ((x + 0.5f) / size - 0.5f) * 2f;
+            float py = ((y + 0.5f) / size - 0.5f) * 2f;
+            Color color = Color.clear;
+            if (bomb)
+            {
+                float bodyDistance = px * px + (py + 0.12f) * (py + 0.12f);
+                bool fuse = DistanceToSegment(px, py, 0.18f, 0.28f, 0.36f, 0.52f) < 0.07f;
+                bool spark = Mathf.Abs(px - 0.39f) < 0.08f && py > 0.48f && py < 0.68f;
+                if (bodyDistance < 0.31f)
+                    color = bodyDistance > 0.25f ? new Color(0.04f, 0.055f, 0.065f) :
+                        new Color(0.14f, 0.18f, 0.2f);
+                if (fuse)
+                    color = new Color(0.83f, 0.56f, 0.25f);
+                if (spark)
+                    color = new Color(1f, 0.86f, 0.26f);
+                if (bodyDistance >= 0.31f && bodyDistance < 0.38f)
+                    color = new Color(0.025f, 0.03f, 0.035f);
+            }
+            else
+            {
+                bool body = IsAppleBody(px, py);
+                bool outline = IsAppleBody(px * 1.13f, py * 1.13f);
+                bool leaf = IsEllipse(px, py, 0.23f, 0.62f, 0.21f, 0.09f);
+                bool stem = DistanceToSegment(px, py, 0f, 0.37f, 0.04f, 0.65f) < 0.045f;
+                if (outline)
+                    color = body ? new Color(0.88f, 0.12f, 0.12f) : new Color(0.045f, 0.055f, 0.045f);
+                if (body)
+                    color = px < -0.2f ? new Color(1f, 0.3f, 0.25f) : new Color(0.91f, 0.12f, 0.13f);
+                if (stem)
+                    color = new Color(0.39f, 0.22f, 0.1f);
+                if (leaf)
+                    color = new Color(0.2f, 0.78f, 0.28f);
+            }
+            texture.SetPixel(x, y, color);
+        }
+        texture.Apply();
+        return Sprite.Create(texture, new Rect(0f, 0f, size, size),
+            new Vector2(0.5f, 0.5f), size);
+    }
+
+    private static bool IsAppleBody(float x, float y)
+    {
+        bool lobes = IsEllipse(x, y, -0.17f, -0.03f, 0.3f, 0.39f) ||
+            IsEllipse(x, y, 0.17f, -0.03f, 0.3f, 0.39f) ||
+            IsEllipse(x, y, 0f, -0.22f, 0.33f, 0.3f);
+        return lobes && !(Mathf.Abs(x) < 0.09f && y > 0.28f);
+    }
+
+    private static bool IsEllipse(float x, float y, float centerX, float centerY, float radiusX, float radiusY)
+    {
+        float dx = (x - centerX) / radiusX;
+        float dy = (y - centerY) / radiusY;
+        return dx * dx + dy * dy <= 1f;
+    }
+
+    private static float DistanceToSegment(float x, float y, float startX, float startY, float endX, float endY)
+    {
+        float dx = endX - startX;
+        float dy = endY - startY;
+        float t = Mathf.Clamp01(((x - startX) * dx + (y - startY) * dy) / (dx * dx + dy * dy));
+        return Vector2.Distance(new Vector2(x, y), new Vector2(startX + t * dx, startY + t * dy));
+    }
+
 }
